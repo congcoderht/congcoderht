@@ -39,7 +39,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add profile-dark.svg profile-light.svg activity-dark.svg activity-light.svg
+          git add profile-dark.svg profile-light.svg github-stats-dark.svg github-stats-light.svg
           if ! git diff --cached --quiet; then
             git commit -m "chore: refresh profile visuals"
             git push origin HEAD:main
