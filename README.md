@@ -6,6 +6,16 @@
   </picture>
 </div>
 
+## About me
+
+Recent Information Technology graduate with a solid foundation in full-stack software engineering, currently expanding into **AI Applications, AI Engineering, and AI Governance**. I'm interested in building practical, reliable AI-powered products that connect engineering with real-world needs.
+
+- **Building:** web applications and AI-assisted workflows
+- **Exploring:** AI agents, retrieval and context engineering, evaluation, responsible AI
+- **Learning:** how to deliver scalable software with a focus on reliability, user needs, and governance
+
+**AI focus:** LLM applications · AI agents · retrieval and context engineering · evaluation · guardrails · AI governance.
+
 <div align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="tech-dark.svg">
@@ -16,23 +26,13 @@
 
 <div align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="activity-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="activity-light.svg">
-    <img alt="GitHub statistics — commits, pull requests, issues, reviews, repositories, stars, forks, followers, contribution calendar, streaks, monthly activity and language distribution" src="activity-light.svg" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="activity-dark.svg?v=3">
+    <source media="(prefers-color-scheme: light)" srcset="activity-light.svg?v=3">
+    <img alt="GitHub statistics — commits, repositories, active days, contribution calendar, monthly activity and language distribution" src="activity-light.svg?v=3" width="100%">
   </picture>
 </div>
 
-<sub>Contribution metrics cover the last 12 months. Repository, star, fork and follower totals are public account totals. Language mix uses GitHub language bytes in owned public non-fork repositories, excluding this profile repository. Statistics are refreshed daily with GitHub Actions.</sub>
-
-## About me
-
-Recent Information Technology graduate with a solid foundation in full-stack software engineering, currently expanding into **AI Applications, AI Engineering, and AI Governance**. I'm interested in building practical, reliable AI-powered products that connect engineering with real-world needs.
-
-- **Building:** web applications and AI-assisted workflows
-- **Exploring:** AI agents, retrieval and context engineering, evaluation, responsible AI
-- **Learning:** how to deliver scalable software with a focus on reliability, user needs, and governance
-
-**AI focus:** LLM applications · AI agents · retrieval and context engineering · evaluation · guardrails · AI governance.
+<sub>Contribution activity covers the last 12 months. Repository count is public; language mix is based on owned public non-fork repositories, excluding this profile repository. Updated daily via GitHub Actions.</sub>
 
 ## Selected work
 
@@ -56,3 +56,4 @@ Recent Information Technology graduate with a solid foundation in full-stack sof
 </div>
 
 <!-- Technology icon sources: Simple Icons (https://github.com/simple-icons/simple-icons) and Devicon (https://github.com/devicons/devicon). Brand marks belong to their respective owners. -->
+

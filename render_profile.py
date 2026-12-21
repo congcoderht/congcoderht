@@ -62,9 +62,6 @@ def fetch_calendar(config):
       user(login: $login) {
         contributionsCollection {
           totalCommitContributions
-          totalPullRequestContributions
-          totalIssueContributions
-          totalPullRequestReviewContributions
           contributionCalendar {
             totalContributions
             weeks { contributionDays { date contributionLevel contributionCount } }
@@ -86,9 +83,6 @@ def fetch_calendar(config):
             return {
                 "total": calendar["totalContributions"], "days": days,
                 "commits": collection["totalCommitContributions"],
-                "prs": collection["totalPullRequestContributions"],
-                "issues": collection["totalIssueContributions"],
-                "reviews": collection["totalPullRequestReviewContributions"],
             }
         except (KeyError, ValueError, OSError, RuntimeError) as error:
             print(f"GraphQL unavailable ({type(error).__name__}); using the public contribution calendar.")
@@ -249,11 +243,8 @@ def repo_insights(config):
             if not isinstance(size, int) or size < 0:
                 raise ValueError("Invalid language byte count")
             languages[language] += size
-    user = get("/users/" + quote(login, safe=""))
     return {
-        "repos": len(repos), "stars": sum(r.get("stargazers_count",0) for r in repos),
-        "forks": sum(r.get("forks_count",0) for r in repos),
-        "followers": user.get("followers"),
+        "repos": len(repos),
         "languages": dict(languages), "language_repos": language_repos,
     }
 
@@ -305,34 +296,29 @@ def analytics(data, theme):
     box = lambda x,y,w,h,fill=t["panel"]: f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="12" fill="{fill}" stroke="{t["border"]}"/>'
     txt = lambda x,y,s,size=13,color=t["text"],weight=400,anchor="start": f'<text x="{x}" y="{y}" font-size="{size}" font-weight="{weight}" text-anchor="{anchor}" fill="{color}">{esc(s)}</text>'
     header = [box(1,1,898,150),txt(22,29,"GITHUB STATS",16,t["text"],700),
-              txt(877,29,"API-backed · refreshed daily",11,t["muted"],400,"end"),
-              txt(22,49,"LAST 12 MONTHS",11,t["muted"],700),txt(461,49,"PUBLIC ACCOUNT TOTALS",11,t["muted"],700)]
+              txt(877,29,"Refreshed daily",11,t["muted"],400,"end")]
     metrics = [
-      ("Commits",data.get("commits")),("Pull requests",data.get("prs")),("Issues",data.get("issues")),("PR reviews",data.get("reviews")),
-      ("Repositories",stats.get("repos")),("Stars earned",stats.get("stars")),("Forks received",stats.get("forks")),("Followers",stats.get("followers")),
+        ("Commits · last 12 months", data.get("commits")),
+        ("Public repositories", stats.get("repos")),
+        ("Active days · last 12 months", details["active"]),
     ]
     for i,(label,value) in enumerate(metrics):
-        x = 20 + i*108 + (9 if i>=4 else 0)
-        header.extend([box(x,60,102,76,t["bg"]),txt(x+51,93,num(value),27,t["accent"],700,"middle"),txt(x+51,117,label,11.8,t["muted"],600,"middle")])
+        x = 20 + i*289
+        header.extend([box(x,45,282,91,t["bg"]),txt(x+141,86,num(value),33,t["accent"],700,"middle"),txt(x+141,113,label,13,t["muted"],600,"middle")])
     # Keep the full-width calendar, based on GitHub's actual contribution levels.
     chart = activity(data, t)
     chart_body = chart.split(">",1)[1].rsplit("</svg>",1)[0]
     # Remove the nested SVG title/desc to keep the outer accessibility labels unambiguous.
     chart_body = re.sub(r"<title id=.title.>.*?</title>\s*<desc id=.desc.>.*?</desc>", "", chart_body, count=1, flags=re.S)
-    trend = [box(1,380,444,282),txt(21,408,"ACTIVITY BREAKDOWN",15,t["text"],700),
+    trend = [box(1,380,444,282),txt(21,408,"MONTHLY CONTRIBUTIONS",15,t["text"],700),
              txt(424,408,"12 months",11,t["muted"],400,"end")]
-    details_metrics = [("Active days",details["active"]),("Best streak",details["best"]),("Current streak",details["current"]),("Peak day",details["peak"])]
-    for i,(label,value) in enumerate(details_metrics):
-        x=15+i*105
-        trend.extend([box(x,420,100,67,t["bg"]),txt(x+50,448,num(value),22,t["accent"],700,"middle"),txt(x+50,472,label,10.7,t["muted"],500,"middle")])
-    trend.append(txt(20,512,"MONTHLY CONTRIBUTIONS",11,t["muted"],700))
     monthly = details["months"]
     if monthly:
         max_count=max(1,max(v for _,v in monthly))
         slot=404/len(monthly)
         for i,(month,value) in enumerate(monthly):
             x=21+i*slot
-            height=max(2, 95*value/max_count)
+            height=max(2, 177*value/max_count)
             y=628-height
             label=dt.date.fromisoformat(month+"-01").strftime("%b")
             if i==0 or i==len(monthly)-1:
@@ -371,7 +357,7 @@ def analytics(data, theme):
         language.append(txt(676,535,"No public language data available.",12,t["muted"],400,"middle"))
     return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 664" width="900" height="664" role="img" aria-labelledby="dashboard-title dashboard-desc">
 <title id="dashboard-title">GitHub activity and language statistics</title>
-<desc id="dashboard-desc">Last 12 months: {data["total"]} contributions, {num(data.get("commits"))} commits, {num(data.get("prs"))} pull requests, {num(data.get("issues"))} issues, {num(data.get("reviews"))} reviews. Public totals: {num(stats.get("repos"))} repositories, {num(stats.get("stars"))} stars, {num(stats.get("forks"))} forks, {num(stats.get("followers"))} followers.</desc>
+<desc id="dashboard-desc">Last 12 months: {data["total"]} contributions, {num(data.get("commits"))} commits, {num(details["active"])} active days. Public total: {num(stats.get("repos"))} repositories. Includes monthly activity and language mix.</desc>
 <g font-family="Arial,Helvetica,sans-serif">{"".join(header)}<g transform="translate(0 160)">{chart_body}</g>{"".join(trend)}{"".join(language)}</g></svg>'''
 
 
@@ -397,3 +383,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
