@@ -26,9 +26,9 @@ Recent Information Technology graduate with a solid foundation in full-stack sof
 
 <div align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="activity-dark.svg?v=3">
-    <source media="(prefers-color-scheme: light)" srcset="activity-light.svg?v=3">
-    <img alt="GitHub statistics — commits, repositories, active days, contribution calendar, monthly activity and language distribution" src="activity-light.svg?v=3" width="100%">
+    <source media="(prefers-color-scheme: dark)" srcset="github-stats-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="github-stats-light.svg">
+    <img alt="GitHub statistics — commits, repositories, active days, contribution calendar, monthly activity and language distribution" src="github-stats-light.svg" width="100%">
   </picture>
 </div>
 
@@ -56,4 +56,3 @@ Recent Information Technology graduate with a solid foundation in full-stack sof
 </div>
 
 <!-- Technology icon sources: Simple Icons (https://github.com/simple-icons/simple-icons) and Devicon (https://github.com/devicons/devicon). Brand marks belong to their respective owners. -->
-

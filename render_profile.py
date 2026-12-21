@@ -365,7 +365,7 @@ def build(config, data, portrait=None):
     outputs = {}
     for name,theme in THEMES.items():
         outputs[f"profile-{name}.svg"] = hero(config,theme,portrait)
-        outputs[f"activity-{name}.svg"] = analytics(data,theme)
+        outputs[f"github-stats-{name}.svg"] = analytics(data,theme)
     for svg in outputs.values():
         ET.fromstring(svg)
     return outputs
@@ -383,4 +383,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-
