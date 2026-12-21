@@ -61,9 +61,13 @@ def fetch_calendar(config):
     query = """query($login: String!) {
       user(login: $login) {
         contributionsCollection {
+          totalCommitContributions
+          totalPullRequestContributions
+          totalIssueContributions
+          totalPullRequestReviewContributions
           contributionCalendar {
             totalContributions
-            weeks { contributionDays { date contributionLevel } }
+            weeks { contributionDays { date contributionLevel contributionCount } }
           }
         }
       }
@@ -74,11 +78,18 @@ def fetch_calendar(config):
             result = json.loads(download("https://api.github.com/graphql", payload, token))
             if result.get("errors"):
                 raise RuntimeError("GitHub GraphQL returned errors")
-            calendar = result["data"]["user"]["contributionsCollection"]["contributionCalendar"]
-            days = [{"date": d["date"], "level": LEVELS[d["contributionLevel"]]} for w in calendar["weeks"] for d in w["contributionDays"]]
+            collection = result["data"]["user"]["contributionsCollection"]
+            calendar = collection["contributionCalendar"]
+            days = [{"date": d["date"], "level": LEVELS[d["contributionLevel"]], "count": d["contributionCount"]} for w in calendar["weeks"] for d in w["contributionDays"]]
             if not days:
                 raise ValueError("Empty calendar")
-            return {"total": calendar["totalContributions"], "days": days}
+            return {
+                "total": calendar["totalContributions"], "days": days,
+                "commits": collection["totalCommitContributions"],
+                "prs": collection["totalPullRequestContributions"],
+                "issues": collection["totalIssueContributions"],
+                "reviews": collection["totalPullRequestReviewContributions"],
+            }
         except (KeyError, ValueError, OSError, RuntimeError) as error:
             print(f"GraphQL unavailable ({type(error).__name__}); using the public contribution calendar.")
     parser = CalendarParser()
@@ -200,11 +211,175 @@ def activity(data, theme):
 <text x="745" y="188" font-size="10" fill="{t["muted"]}" text-anchor="end">Less</text>{legend}<text x="839" y="188" font-size="10" fill="{t["muted"]}">More</text>
 </g></svg>'''
 
+
+def repo_insights(config):
+    """Public repository totals and language bytes, excluding forks for languages."""
+    login = config["username"]
+    token = os.environ.get("GITHUB_TOKEN")
+    api = "https://api.github.com"
+    def get(path):
+        try:
+            return json.loads(download(api + path, token=token))
+        except OSError:
+            if not token:
+                raise
+            return json.loads(download(api + path))
+    repos = []
+    page = 1
+    while True:
+        batch = get("/users/" + quote(login, safe="") + f"/repos?type=owner&per_page=100&page={page}")
+        if not isinstance(batch, list):
+            raise RuntimeError("Repository list did not return a list")
+        repos.extend(r for r in batch if not r.get("private") and r.get("owner",{}).get("login","").lower() == login.lower())
+        if len(batch) < 100:
+            break
+        page += 1
+    languages = defaultdict(int)
+    language_repos = 0
+    for repo in repos:
+        # Forks contain upstream code; omit them and this profile's generated SVGs.
+        if repo.get("fork") or repo["name"].lower() == login.lower():
+            continue
+        entries = get("/repos/" + quote(repo["full_name"], safe="/") + "/languages")
+        if not isinstance(entries, dict):
+            raise RuntimeError("Invalid language byte response")
+        if entries:
+            language_repos += 1
+        for language, size in entries.items():
+            if not isinstance(size, int) or size < 0:
+                raise ValueError("Invalid language byte count")
+            languages[language] += size
+    user = get("/users/" + quote(login, safe=""))
+    return {
+        "repos": len(repos), "stars": sum(r.get("stargazers_count",0) for r in repos),
+        "forks": sum(r.get("forks_count",0) for r in repos),
+        "followers": user.get("followers"),
+        "languages": dict(languages), "language_repos": language_repos,
+    }
+
+def date_insights(days):
+    dates = sorted((dt.date.fromisoformat(d["date"]), int(d["level"]), d.get("count")) for d in days)
+    if not dates:
+        return {"active":0, "best":0, "current":0, "months":[], "peak":None}
+    active = best = streak = 0
+    prev = None
+    months = defaultdict(int)
+    counts_available = all(isinstance(d[2], int) for d in dates)
+    for date, level, count in dates:
+        on = count > 0 if count is not None else level > 0
+        if on:
+            active += 1
+            streak = streak + 1 if prev == date - dt.timedelta(days=1) else 1
+            best = max(best,streak)
+            prev = date
+        else:
+            streak, prev = 0, None
+        if counts_available:
+            months[date.strftime("%Y-%m")] += count
+    # Current streak can include yesterday when today has no activity yet.
+    current = 0
+    end = dates[-1][0]
+    active_dates = {date for date,level,count in dates if count is not None and count > 0} if counts_available else {date for date,level,count in dates if level > 0}
+    cursor = end if end in active_dates else end - dt.timedelta(days=1)
+    while cursor in active_dates:
+        current += 1
+        cursor -= dt.timedelta(days=1)
+    return {"active":active, "best":best, "current":current,
+            "months":list(months.items()), "peak":max((d[2] for d in dates), default=0) if counts_available else None}
+
+LANG_COLORS = {
+    "TypeScript":"#3178c6","JavaScript":"#d7b51d","Python":"#3572A5","Jupyter Notebook":"#ef7631",
+    "HTML":"#e34c26","CSS":"#8250df","C#":"#178600","Java":"#b07219","C++":"#f34b7d",
+    "C":"#555555","Shell":"#70a62a","Dockerfile":"#384d54","Go":"#00add8","Rust":"#dea584",
+    "Vue":"#41b883","SCSS":"#c6538c","Ruby":"#c0273a","PHP":"#777bb4","Other":"#9ca3af"
+}
+EXTRA_COLORS = ["#16a34a","#0ea5e9","#c026d3","#f59e0b","#db2777","#6366f1"]
+def num(value):
+    return "—" if value is None else f"{value:,}"
+
+def analytics(data, theme):
+    """One responsive, self-contained dashboard; real GitHub data, no estimates."""
+    t = theme
+    stats = data.get("repo_stats", {})
+    details = date_insights(data["days"])
+    box = lambda x,y,w,h,fill=t["panel"]: f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="12" fill="{fill}" stroke="{t["border"]}"/>'
+    txt = lambda x,y,s,size=13,color=t["text"],weight=400,anchor="start": f'<text x="{x}" y="{y}" font-size="{size}" font-weight="{weight}" text-anchor="{anchor}" fill="{color}">{esc(s)}</text>'
+    header = [box(1,1,898,150),txt(22,29,"GITHUB STATS",16,t["text"],700),
+              txt(877,29,"API-backed · refreshed daily",11,t["muted"],400,"end"),
+              txt(22,49,"LAST 12 MONTHS",11,t["muted"],700),txt(461,49,"PUBLIC ACCOUNT TOTALS",11,t["muted"],700)]
+    metrics = [
+      ("Commits",data.get("commits")),("Pull requests",data.get("prs")),("Issues",data.get("issues")),("PR reviews",data.get("reviews")),
+      ("Repositories",stats.get("repos")),("Stars earned",stats.get("stars")),("Forks received",stats.get("forks")),("Followers",stats.get("followers")),
+    ]
+    for i,(label,value) in enumerate(metrics):
+        x = 20 + i*108 + (9 if i>=4 else 0)
+        header.extend([box(x,60,102,76,t["bg"]),txt(x+51,93,num(value),27,t["accent"],700,"middle"),txt(x+51,117,label,11.8,t["muted"],600,"middle")])
+    # Keep the full-width calendar, based on GitHub's actual contribution levels.
+    chart = activity(data, t)
+    chart_body = chart.split(">",1)[1].rsplit("</svg>",1)[0]
+    # Remove the nested SVG title/desc to keep the outer accessibility labels unambiguous.
+    chart_body = re.sub(r"<title id=.title.>.*?</title>\s*<desc id=.desc.>.*?</desc>", "", chart_body, count=1, flags=re.S)
+    trend = [box(1,380,444,282),txt(21,408,"ACTIVITY BREAKDOWN",15,t["text"],700),
+             txt(424,408,"12 months",11,t["muted"],400,"end")]
+    details_metrics = [("Active days",details["active"]),("Best streak",details["best"]),("Current streak",details["current"]),("Peak day",details["peak"])]
+    for i,(label,value) in enumerate(details_metrics):
+        x=15+i*105
+        trend.extend([box(x,420,100,67,t["bg"]),txt(x+50,448,num(value),22,t["accent"],700,"middle"),txt(x+50,472,label,10.7,t["muted"],500,"middle")])
+    trend.append(txt(20,512,"MONTHLY CONTRIBUTIONS",11,t["muted"],700))
+    monthly = details["months"]
+    if monthly:
+        max_count=max(1,max(v for _,v in monthly))
+        slot=404/len(monthly)
+        for i,(month,value) in enumerate(monthly):
+            x=21+i*slot
+            height=max(2, 95*value/max_count)
+            y=628-height
+            label=dt.date.fromisoformat(month+"-01").strftime("%b")
+            if i==0 or i==len(monthly)-1:
+                label=label+" "+month[2:4]
+            trend.append(f'<rect x="{x+3:.1f}" y="{y:.1f}" width="{max(8,slot-7):.1f}" height="{height:.1f}" rx="2" fill="{t["accent"] if value else t["levels"][0]}"><title>{esc(month)}: {value} contributions</title></rect>')
+            trend.extend([txt(x+slot/2,y-5,num(value),10,t["text"],600,"middle"),txt(x+slot/2,645,label,9.5,t["muted"],400,"middle")])
+    else:
+        trend.append(txt(222,584,"Detailed counts unavailable this refresh.",12,t["muted"],400,"middle"))
+    language = [box(455,380,444,282),txt(475,408,"LANGUAGE MIX",15,t["text"],700),
+                txt(877,408,f'{stats.get("language_repos",0)} original repos',11,t["muted"],400,"end"),
+                txt(475,429,"Share of code bytes · public non-fork repos",11,t["muted"])]
+    raw=sorted([(lang,size) for lang,size in stats.get("languages",{}).items() if size>0], key=lambda v:(-v[1],v[0]))
+    total=sum(v for _,v in raw)
+    if total:
+        if len(raw)>6:
+            raw=raw[:5]+[("Other",sum(v for _,v in raw[5:]))]
+        percentages=[size/total*100 for _,size in raw]
+        # Largest remainder assigns exactly 100 pixels, while labels keep the true percentages.
+        tile_counts=[int(p) for p in percentages]
+        for i in sorted(range(len(raw)), key=lambda j:percentages[j]-tile_counts[j],reverse=True)[:100-sum(tile_counts)]:
+            tile_counts[i]+=1
+        palette=[LANG_COLORS.get(lang,EXTRA_COLORS[i%len(EXTRA_COLORS)]) for i,(lang,_) in enumerate(raw)]
+        cursor=0
+        for idx,count in enumerate(tile_counts):
+            for _ in range(count):
+                x=476+(cursor%10)*16
+                y=449+(cursor//10)*16
+                language.append(f'<rect x="{x}" y="{y}" width="13.8" height="13.8" rx="2" fill="{palette[idx]}"/>')
+                cursor+=1
+        for i,((lang,_),p,c) in enumerate(zip(raw,percentages,palette)):
+            y=461+i*26
+            language.append(f'<rect x="653" y="{y-10}" width="10" height="10" rx="2" fill="{c}"/>')
+            language.extend([txt(671,y,lang if len(lang)<=20 else lang[:19]+"…",12,t["text"],500),txt(872,y,f"{p:.1f}%",12,t["text"],700,"end")])
+        language.append(txt(475,640,"Each tile ≈ 1% · profile repo excluded",10.5,t["muted"]))
+    else:
+        language.append(txt(676,535,"No public language data available.",12,t["muted"],400,"middle"))
+    return f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 664" width="900" height="664" role="img" aria-labelledby="dashboard-title dashboard-desc">
+<title id="dashboard-title">GitHub activity and language statistics</title>
+<desc id="dashboard-desc">Last 12 months: {data["total"]} contributions, {num(data.get("commits"))} commits, {num(data.get("prs"))} pull requests, {num(data.get("issues"))} issues, {num(data.get("reviews"))} reviews. Public totals: {num(stats.get("repos"))} repositories, {num(stats.get("stars"))} stars, {num(stats.get("forks"))} forks, {num(stats.get("followers"))} followers.</desc>
+<g font-family="Arial,Helvetica,sans-serif">{"".join(header)}<g transform="translate(0 160)">{chart_body}</g>{"".join(trend)}{"".join(language)}</g></svg>'''
+
+
 def build(config, data, portrait=None):
     outputs = {}
     for name,theme in THEMES.items():
         outputs[f"profile-{name}.svg"] = hero(config,theme,portrait)
-        outputs[f"activity-{name}.svg"] = activity(data,theme)
+        outputs[f"activity-{name}.svg"] = analytics(data,theme)
     for svg in outputs.values():
         ET.fromstring(svg)
     return outputs
@@ -212,6 +387,7 @@ def build(config, data, portrait=None):
 def main():
     config = json.loads((ROOT / "profile/config.json").read_text(encoding="utf-8"))
     data = fetch_calendar(config)
+    data["repo_stats"] = repo_insights(config)
     portrait = fetch_portrait(config)
     for filename, svg in build(config, data, portrait).items():
         path = ROOT / filename
